@@ -71,8 +71,8 @@ func TestNewRejects(t *testing.T) {
 // 3. Addresses NOT in the frozen set are denied
 func TestFrozenSetModel(t *testing.T) {
 	r := &fakeResolver{answers: map[string][]string{
-		"app.example.com": {"93.184.216.34"},
-		"api.example.com": {"93.184.216.35"},
+		"app.example.com":  {"93.184.216.34"},
+		"api.example.com":  {"93.184.216.35"},
 		"evil.example.com": {"93.184.216.99"}, // not in declared targets
 	}}
 	g := mustGate(t, Spec{
@@ -86,18 +86,23 @@ func TestFrozenSetModel(t *testing.T) {
 		t.Fatalf("Freeze: %v", err)
 	}
 
-	// Check that all declared targets were allowed
-	for i, d := range decisions {
+	for _, d := range decisions {
 		if !d.Allowed {
-			t.Errorf("declared target %q was denied: %v", targets[i], d)
+			t.Errorf("declared target %q was denied: %v", d.Target, d)
 		}
+	}
+	if _, ok := frozen.Host("app.example.com"); !ok {
+		t.Fatal("declared hostname was not pinned")
+	}
+	if frozen.Contains(netip.MustParseAddr("198.51.100.20")) == false {
+		t.Fatal("address inside a compiled CIDR is not in the frozen set")
 	}
 
 	// Check the frozen set contains the expected addresses
 	expectedAddrs := []netip.Addr{
-		netip.MustParseAddr("93.184.216.34"),  // app.example.com
-		netip.MustParseAddr("93.184.216.35"),  // api.example.com
-		netip.MustParseAddr("198.51.100.10"),  // direct IP
+		netip.MustParseAddr("93.184.216.34"), // app.example.com
+		netip.MustParseAddr("93.184.216.35"), // api.example.com
+		netip.MustParseAddr("198.51.100.10"), // direct IP
 	}
 	for _, addr := range expectedAddrs {
 		if !frozen.Contains(addr) {
@@ -125,7 +130,7 @@ func TestFrozenSetFastPath(t *testing.T) {
 		"target.lab": {"127.0.0.1"},
 	}}
 	countingResolver := &countingResolver{base: r, count: &resolveCount}
-	
+
 	g := mustGate(t, Spec{Mode: ModeLab, Include: []string{"target.lab"}}, countingResolver)
 
 	// Freeze (this resolves once)
@@ -149,10 +154,8 @@ func TestFrozenSetFastPath(t *testing.T) {
 		}
 	}
 
-	// The resolver should have been called only during Freeze (once per dial, but not 5 times)
-	// In the frozen-set model, dials resolve to pick the address but don't re-check scope
-	if resolveCount > freezeResolves+5 {
-		t.Errorf("resolver called %d times, want at most %d (1 freeze + 5 dials)", resolveCount, freezeResolves+5)
+	if resolveCount != freezeResolves {
+		t.Errorf("resolver called %d times, want %d (freeze only; dials must not re-resolve)", resolveCount, freezeResolves)
 	}
 }
 
@@ -187,21 +190,23 @@ func TestLabMode(t *testing.T) {
 
 	targets := []string{"juice.lab", "escape.lab", "localhost", "192.168.56.20"}
 	_, decisions, err := g.Freeze(context.Background(), targets)
-	if err != nil {
-		t.Fatalf("Freeze: %v", err)
+	if err == nil {
+		t.Fatal("Freeze succeeded with a public lab target")
 	}
-
-	for i, d := range decisions {
-		switch targets[i] {
-		case "juice.lab", "localhost", "192.168.56.20":
-			if !d.Allowed {
-				t.Errorf("%q should be allowed in lab mode: %v", targets[i], d)
-			}
-		case "escape.lab":
-			if d.Allowed {
-				t.Errorf("%q should be denied (resolves to public address): %v", targets[i], d)
-			}
+	if g.IsFrozen() {
+		t.Fatal("a refused freeze must not install the set")
+	}
+	byTarget := map[string]Decision{}
+	for _, d := range decisions {
+		byTarget[d.Target] = d
+	}
+	for _, name := range []string{"juice.lab", "localhost", "192.168.56.20", "192.168.56.0/24"} {
+		if d, ok := byTarget[name]; !ok || !d.Allowed {
+			t.Errorf("%q should be allowed in lab mode: %v", name, d)
 		}
+	}
+	if d := byTarget["escape.lab"]; d.Allowed {
+		t.Errorf("escape.lab should be denied (resolves to a public address): %v", d)
 	}
 }
 
@@ -222,18 +227,26 @@ func TestAddressTricks(t *testing.T) {
 		"nat64.example.com",     // embeds private address
 		"sixtofour.example.com", // embeds loopback
 	}
-	_, decisions, _ := g.Freeze(context.Background(), trickTargets)
-	for i, d := range decisions {
+	_, decisions, err := g.Freeze(context.Background(), trickTargets)
+	if err == nil {
+		t.Fatal("Freeze succeeded with address tricks")
+	}
+	if g.IsFrozen() {
+		t.Fatal("refused freeze installed a set")
+	}
+	for _, d := range decisions {
 		if d.Allowed {
-			t.Errorf("%q should be denied (address trick): %v", trickTargets[i], d)
+			t.Errorf("%q should be denied (address trick): %v", d.Target, d)
 		}
 	}
 
-	// Plain public IPv6 should work (use a fresh gate since Freeze can only be called once)
 	g2 := mustGate(t, Spec{Include: []string{"*.example.com"}}, r)
-	_, decisions2, _ := g2.Freeze(context.Background(), []string{"public6.example.com"})
-	if len(decisions2) > 0 && !decisions2[0].Allowed {
-		t.Errorf("public6.example.com denied: %v", decisions2[0])
+	_, decisions2, err := g2.Freeze(context.Background(), []string{"public6.example.com"})
+	if err != nil {
+		t.Fatalf("public IPv6 freeze: %v", err)
+	}
+	if len(decisions2) == 0 || !decisions2[0].Allowed {
+		t.Errorf("public6.example.com denied: %v", decisions2)
 	}
 }
 

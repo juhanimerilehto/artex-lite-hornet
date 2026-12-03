@@ -1,134 +1,127 @@
 # ARTEX Lite Hornet
 
-A frozen-set variant of [ARTEX Lite](https://github.com/juhanimerilehto/agentic-cyber-framework-lite), 
-removing per-dial scope friction for the owner's authorized cyber red-teaming workflows.
+ARTEX Lite Hornet is a complete, buildable variant of
+[ARTEX Lite](https://github.com/juhanimerilehto/agentic-cyber-framework-lite)
+(commit `9fa505e`). It is one static Go binary that plans and runs an
+authorized security test: a planner queues intents, a worker carries each one
+out with HTTP, a real browser, and allow-listed commands, and every result is
+stored with the evidence that supports it.
 
-**Lite Hornet** implements **validate-once-then-frozen-set**: targets are declared and resolved at 
-engagement start, their addresses pinned into an immutable frozen set, then the planner-worker loop 
-runs ungated within that set. Undeclared targets remain unreachable.
+Hornet keeps that engine and replaces Lite's per-dial scope gate with a
+**frozen set**. Scope is declared and resolved once when the engagement
+starts. After that, anything inside the set is dialed directly, and anything
+that was never declared stays unreachable.
 
-> **Use it only on systems you own or are explicitly authorized to test.** See [NOTICE.md](NOTICE.md).
+> **Use it only on systems you own or are explicitly authorized to test,
+> and prefer a lab.** See [NOTICE.md](NOTICE.md) and [SECURITY.md](SECURITY.md).
 
-## What Changed from ARTEX Lite
+## What is different from ARTEX Lite
 
-| Aspect | ARTEX Lite | Lite Hornet |
+| | ARTEX Lite | Lite Hornet |
 | --- | --- | --- |
-| **Scope resolution** | Per-dial: Check(target) on every connection | Once at start: Freeze(targets) resolves and pins |
-| **Dial gate** | Every dial → Check → DNS lookup → gate decision | Every dial → frozen-set membership check (fast) |
-| **DNS rebinding protection** | Per-dial pinning (addresses from that Check) | Upfront pinning (addresses never re-resolved) |
-| **Ergonomics** | Each target needs approval or is re-checked | Hand the loop a target list, let it run |
-| **Undeclared targets** | Denied by per-dial Check | Denied by frozen-set membership (not in set = unreachable) |
+| When scope is decided | Every dial re-checks the rules and re-resolves DNS | Once, in `Freeze`, before the run starts |
+| In-set dials | Rule check, then pin the addresses from that check | Membership of the frozen set; the pinned addresses are reused |
+| Hostnames | Re-resolved on each dial, then pinned for that dial | A declared name is dialed at the addresses recorded at `Freeze`. It is never looked up again |
+| Undeclared names | Denied by the per-dial check | Refused. A new name is not accepted just because it would resolve inside an included range |
+| Lab mode, excludes, address tricks | Applied on every check | Applied while the set is built. A refused declaration does not install the set |
 
-## The Frozen-Set Scope Model
+The sandbox around the process is still the network egress boundary. The
+frozen set is the guarantee inside the binary: HTTP, the browser proxy, and
+the command proxy all dial through `scope.Gate.DialContext`.
 
-```
-Engagement start:
-  operator declares targets (single host, list, or range)
-       ↓
-  Freeze(ctx, targets) → resolve DNS, validate, PIN addresses
-       ↓
-  immutable frozen set: {approved addresses}
+## Usage
 
-During execution:
-  planner-worker loop → tool (HTTP, browser, run_command)
-       ↓
-  dial(addr) → frozen.Contains(addr) ? allow : deny
-       (fast membership check, no per-dial DNS, no per-dial gate)
-
-Undeclared host:
-  not in frozen set → dial fails (unreachable)
-```
-
-**Key invariants:**
-1. Scope is declared and resolved **once** at engagement start
-2. Resolved addresses are **pinned** into an **immutable** frozen set
-3. Dials to addresses **in** the frozen set: **fast** membership check, **no** per-dial gate
-4. Dials to addresses **not in** the frozen set: **denied** (not declared = unreachable)
-5. The surrounding sandbox remains as the egress boundary, but the frozen-set membership 
-   check is the in-binary guarantee
-
-## Status
-
-**Foundational build complete:** The frozen-set scope model is implemented (`internal/scope/`),
-tested (8/8 tests pass), and builds successfully. The core invariants are enforced:
-
-- ✅ Targets resolved once at `Freeze()`
-- ✅ Addresses pinned into immutable `FrozenSet`
-- ✅ Dials within frozen set: fast membership check, no per-dial gate
-- ✅ Undeclared targets: denied (not in set = unreachable)
-- ✅ Lab mode constraints enforced
-- ✅ Address tricks (NAT64, 6to4, numeric forms) blocked
-
-**Next steps:** Integrate the frozen-set model into the full ARTEX Lite engine (planner, worker,
-tools, UI). The scope package is ready; the integration work remains.
-
-## Architecture
-
-```
-internal/scope/
-  scope.go     - Gate, Freeze(), FrozenSet, checkTarget (upfront validation)
-  dial.go      - DialContext using frozen-set membership checks
-  scope_test.go - 8 tests proving frozen-set model invariants
-```
-
-The frozen set is created once per engagement:
-
-```go
-gate, _ := scope.New(spec, resolver)
-frozen, decisions, _ := gate.Freeze(ctx, declaredTargets)
-
-// Later, during execution:
-dialer := gate.DialContext(nil) // uses frozen set for fast checks
-transport := &http.Transport{DialContext: dialer}
-```
-
-## Design Rationale
-
-**Problem:** ARTEX Lite's per-dial `Check()` creates friction for the planner-worker loop.
-Each connection resolves DNS and validates scope, even for a known, approved target.
-
-**Lite Hornet solution:** Resolve and validate **once** at engagement start, freeze the approved 
-addresses, then run the loop ungated within that set. The scope boundary stays real (undeclared 
-= denied), but approved targets dial with no per-connection overhead.
-
-**Not a weakening:** The frozen-set model does not remove scope enforcement. It moves the 
-validation to engagement start (batch, upfront) instead of per-dial (scattered, repeated). 
-Undeclared targets are still unreachable.
-
-## Tests
-
-```bash
-go test ./internal/scope/...
-```
-
-All 8 tests pass:
-- ✅ Config validation (bad rules rejected)
-- ✅ Frozen-set model (targets resolved once, addresses pinned)
-- ✅ Fast path (dials use membership check, not repeated DNS)
-- ✅ Undeclared targets blocked (not in frozen set = denied)
-- ✅ Lab mode (only loopback/private allowed)
-- ✅ Address tricks blocked (NAT64, 6to4, numeric forms)
-- ✅ CIDR range validation
-- ✅ Idempotency (Freeze only once)
-
-## Build
-
-```powershell
-.\build.ps1            # Windows -> dist\artex-lite-hornet.exe
-```
+Requires Go 1.26 (see `go.mod`). Chrome or Edge is optional and is used for
+the browser tools.
 
 ```sh
-make build             # Linux / macOS -> dist/artex-lite-hornet
+artex-lite-hornet init -dir ./juice -name juice -mode lab
 ```
 
-Builds are static (`CGO_ENABLED=0`) and reproducible (`-trimpath`, no build ID).
+Edit `artex-lite.toml`. Put every host, address, or CIDR you intend to test
+in `[scope] include`. In lab mode those rules may only name loopback, private,
+or carrier-grade NAT ranges (or hostnames that resolve there). Set the goal
+and the model, and export the API key named by `api_key_env`.
+
+```sh
+artex-lite-hornet scope check -config juice/artex-lite.toml app.lab 10.0.0.1
+artex-lite-hornet run -config juice/artex-lite.toml -target app.lab
+```
+
+`scope check` answers the rules without freezing, so you can see why a target
+would be refused. `run` calls `Freeze` once, prints every decision and the
+pinned set, then starts the planner. Repeat `-target` to pin extra hosts,
+addresses, or CIDRs that already match the include rules. A target the rules
+refuse aborts the run and leaves nothing frozen.
+
+Other commands: `findings`, `report`, `audit`, `ui` (read-only view of a past
+run), `doctor`, `version`.
+
+Wildcards such as `*.example.com` match names you declare. They are not
+expanded into every subdomain. A name is pinned only when it is listed in
+`include` or passed with `-target`.
+
+## How a connection is allowed
+
+1. `init` writes `artex-lite.toml`. Include and exclude rules are compiled when
+   the gate is created.
+2. `run` calls `Freeze` before any tool dials. Concrete include hosts and
+   every `-target` are resolved once. Include CIDRs become prefixes. Exclude
+   prefixes are kept and always win. The decisions are printed.
+3. The planner is shown that frozen summary and queues work only against it.
+4. `http_request` dials through the recorder's transport. The browser and
+   `run_command` dial through the in-process proxy. Both use
+   `Gate.DialContext`:
+   - an address is dialed when it is in the pinned set or inside a compiled
+     include prefix, and not excluded;
+   - a declared hostname is dialed at its pinned addresses, with no DNS;
+   - any other host or address returns `DeniedError` and is audited as a
+     scope denial.
+5. Command arguments are still checked before the process starts. After
+   freeze, a known host or address is a membership test. An unknown name is
+   looked up only to tell "does not resolve" from "not in the frozen set";
+   that lookup never adds it to the set and never authorizes it.
+
+Lab mode, numeric hosts (`2130706433`, `127.1`), NAT64, 6to4, IPv6 zones,
+metadata (`169.254.169.254`), link-local, and multicast are refused while the
+set is built, the same way Lite refused them on each dial.
+
+## Build and test
+
+```sh
+make build        # dist/artex-lite-hornet
+make cross        # windows/linux/darwin, amd64 and arm64
+go vet ./...
+go test ./...
+```
+
+```powershell
+.\build.ps1       # dist\artex-lite-hornet.exe
+```
+
+Builds are static (`CGO_ENABLED=0`) and reproducible (`-trimpath`, no build
+id). CI (`.github/workflows/ci.yml`) runs `go mod verify`, `gofmt`, `go vet`,
+`go test -race`, `govulncheck`, and `make cross`.
+
+## Layout
+
+The tree is the Lite framework with the Hornet scope layer in place of the
+per-dial gate:
+
+- `cmd/artex-lite-hornet` — CLI (`init`, `scope check`, `run -target`, report, UI)
+- `internal/scope` — `Freeze`, the immutable set, `DialContext`
+- `internal/engine` — planner/worker loop, tools, prompts, security regression
+- `internal/recorder`, `internal/browser` — HTTP capture and the scope proxy
+- `internal/cmdpolicy`, `internal/guard` — command checks, approvals, audit
+- `internal/store`, `internal/ui`, `internal/report` — SQLite, local UI, report
+
+Design notes: [DESIGN.md](DESIGN.md) and [docs/DESIGN.md](docs/DESIGN.md).
 
 ## License
 
-AGPL-3.0, like ARTEX and ARTEX Lite. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md).
+AGPL-3.0, the same license as ARTEX and ARTEX Lite. See [LICENSE](LICENSE)
+and [NOTICE.md](NOTICE.md).
 
-## References
-
-- Base: [ARTEX Lite](https://github.com/juhanimerilehto/agentic-cyber-framework-lite) at commit `9fa505e`
-- Original: [ARTEX](https://github.com/baarai/artex) by Autumn-27, maintained by BaaRai
+- Base: [ARTEX Lite](https://github.com/juhanimerilehto/agentic-cyber-framework-lite) at `9fa505e`
+- Original: [ARTEX](https://github.com/baarai/artex) by Autumn-27, maintained by BaaRai (`613ae14`)
 - Runtime: [Norma](https://github.com/BaaRai/Norma) (Apache-2.0)

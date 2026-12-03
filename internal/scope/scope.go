@@ -99,17 +99,53 @@ func (r ruleSet) matchAddr(a netip.Addr) bool {
 	return false
 }
 
-// FrozenSet is an immutable set of approved addresses, resolved once at engagement start.
+// FrozenSet is the immutable scope compiled once at engagement start:
+// pinned host addresses, included prefixes, and excluded prefixes.
 type FrozenSet struct {
-	addrs map[netip.Addr]bool // the frozen approved addresses
-	mu    sync.RWMutex        // protects reads (though set is immutable after creation)
+	addrs    map[netip.Addr]bool
+	hosts    map[string][]netip.Addr // declared names -> addresses pinned at Freeze
+	prefixes []netip.Prefix          // included ranges, compiled once
+	exclude  []netip.Prefix
+	mu       sync.RWMutex
 }
 
-// Contains reports whether addr is in the frozen set (fast membership check).
+// Contains reports whether addr is in the frozen set (a map or prefix check, no DNS).
 func (f *FrozenSet) Contains(addr netip.Addr) bool {
+	if f == nil {
+		return false
+	}
 	f.mu.RLock()
 	defer f.mu.RUnlock()
-	return f.addrs[addr.Unmap()]
+	a := addr.Unmap()
+	for _, p := range f.exclude {
+		if p.Contains(a) {
+			return false
+		}
+	}
+	if f.addrs[a] {
+		return true
+	}
+	for _, p := range f.prefixes {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
+}
+
+// Host returns the addresses pinned for a declared hostname.
+func (f *FrozenSet) Host(name string) ([]netip.Addr, bool) {
+	if f == nil {
+		return nil, false
+	}
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	a, ok := f.hosts[name]
+	if !ok {
+		return nil, false
+	}
+	out := append([]netip.Addr(nil), a...)
+	return out, true
 }
 
 // Addrs returns all addresses in the frozen set.
@@ -178,30 +214,171 @@ func New(spec Spec, resolver Resolver) (*Gate, error) {
 // Mode returns the gate's mode.
 func (g *Gate) Mode() Mode { return g.mode }
 
-// Freeze resolves the declared targets and pins their addresses into an immutable frozen set.
-// This is called ONCE at engagement start. After freezing, dials to addresses in the set are
-// allowed with no per-dial check; addresses not in the set are denied.
-// Returns the frozen set and a slice of decisions for each target.
+// Check decides whether target may be contacted. Before Freeze it resolves and
+// applies the include/exclude rules (used by `scope check` and command-argument
+// checks). After Freeze it is a frozen-set membership test: declared hosts and
+// addresses are allowed with no DNS re-pin. An undeclared name that resolves is
+// refused; one that does not resolve is reported as such, so a file name is not
+// mistaken for a target.
+func (g *Gate) Check(ctx context.Context, target string) Decision {
+	if g.frozen == nil {
+		return g.checkTarget(ctx, target)
+	}
+	return g.checkFrozen(ctx, target)
+}
+
+// Freeze compiles include/exclude rules and resolves declared hosts ONCE.
+// Concrete include hosts are always resolved. targets adds more hosts, addresses,
+// or ranges; each must pass the rules. CIDR includes become prefix membership.
+// Wildcards are not expanded: a name is pinned only when it is listed.
+// On success the set is immutable. On refusal the gate stays unfrozen.
 func (g *Gate) Freeze(ctx context.Context, targets []string) (*FrozenSet, []Decision, error) {
 	if g.frozen != nil {
 		return nil, nil, errors.New("scope already frozen")
 	}
-
-	decisions := make([]Decision, 0, len(targets))
-	frozenAddrs := make(map[netip.Addr]bool)
-
-	for _, target := range targets {
-		d := g.checkTarget(ctx, target)
-		decisions = append(decisions, d)
-		if d.Allowed {
-			for _, addr := range d.Addrs {
-				frozenAddrs[addr.Unmap()] = true
+	fs := &FrozenSet{
+		addrs:    map[netip.Addr]bool{},
+		hosts:    map[string][]netip.Addr{},
+		prefixes: append([]netip.Prefix(nil), g.include.nets...),
+		exclude:  append([]netip.Prefix(nil), g.exclude.nets...),
+	}
+	var decisions []Decision
+	var problems []string
+	for _, p := range fs.prefixes {
+		decisions = append(decisions, Decision{
+			Target: p.String(), Host: p.String(), Allowed: true,
+			Reason: "range compiled into the frozen set",
+		})
+	}
+	names := make([]string, 0, len(g.include.hosts)+len(targets))
+	for h := range g.include.hosts {
+		names = append(names, h)
+	}
+	sort.Strings(names)
+	names = append(names, targets...)
+	seen := map[string]bool{}
+	for _, raw := range names {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		if p, err := netip.ParsePrefix(raw); err == nil {
+			d := g.CheckPrefix(p)
+			d.Target = raw
+			decisions = append(decisions, d)
+			if !d.Allowed {
+				problems = append(problems, raw+": "+d.Reason)
 			}
+			continue
+		}
+		if h, err := normalizeHost(raw); err == nil {
+			if seen[h] {
+				continue
+			}
+			seen[h] = true
+		}
+		d := g.checkTarget(ctx, raw)
+		decisions = append(decisions, d)
+		if !d.Allowed {
+			problems = append(problems, d.String())
+			continue
+		}
+		for _, a := range d.Addrs {
+			fs.addrs[a.Unmap()] = true
+		}
+		if _, err := netip.ParseAddr(d.Host); err != nil && d.Host != "" {
+			fs.hosts[d.Host] = append([]netip.Addr(nil), d.Addrs...)
 		}
 	}
+	if len(problems) > 0 {
+		return nil, decisions, fmt.Errorf("scope freeze refused declared targets: %s", strings.Join(problems, "; "))
+	}
+	if len(fs.addrs) == 0 && len(fs.prefixes) == 0 && len(fs.hosts) == 0 {
+		return nil, decisions, errors.New("scope freeze pinned nothing; declare a host, address, or CIDR range (wildcards do not expand)")
+	}
+	g.frozen = fs
+	return fs, decisions, nil
+}
 
-	g.frozen = &FrozenSet{addrs: frozenAddrs}
-	return g.frozen, decisions, nil
+// FrozenSummary is a one-block description of the pinned set for the planner.
+func (g *Gate) FrozenSummary() string {
+	fs, err := g.FrozenSet()
+	if err != nil {
+		return ""
+	}
+	fs.mu.RLock()
+	defer fs.mu.RUnlock()
+	var b strings.Builder
+	if len(fs.prefixes) > 0 {
+		b.WriteString("Ranges:")
+		for _, p := range fs.prefixes {
+			b.WriteString(" ")
+			b.WriteString(p.String())
+		}
+		b.WriteByte('\n')
+	}
+	if len(fs.exclude) > 0 {
+		b.WriteString("Excluded ranges:")
+		for _, p := range fs.exclude {
+			b.WriteString(" ")
+			b.WriteString(p.String())
+		}
+		b.WriteByte('\n')
+	}
+	names := make([]string, 0, len(fs.hosts))
+	for h := range fs.hosts {
+		names = append(names, h)
+	}
+	sort.Strings(names)
+	for _, h := range names {
+		b.WriteString(h)
+		b.WriteString(" ->")
+		for _, a := range fs.hosts[h] {
+			b.WriteByte(' ')
+			b.WriteString(a.String())
+		}
+		b.WriteByte('\n')
+	}
+	if b.Len() == 0 {
+		return "(empty)\n"
+	}
+	return b.String()
+}
+
+func (g *Gate) checkFrozen(ctx context.Context, target string) Decision {
+	d := Decision{Target: target}
+	host, err := normalizeHost(target)
+	if err != nil {
+		d.Reason = err.Error()
+		return d
+	}
+	d.Host = host
+	if ip, err := netip.ParseAddr(host); err == nil {
+		ip = ip.Unmap()
+		if g.frozen.Contains(ip) {
+			d.Allowed = true
+			d.Addrs = []netip.Addr{ip}
+			d.Reason = "address is in the frozen set"
+			return d
+		}
+		d.Reason = "not in the frozen set"
+		return d
+	}
+	if addrs, ok := g.frozen.Host(host); ok {
+		d.Allowed = true
+		d.Addrs = addrs
+		d.Reason = "pinned at engagement start"
+		return d
+	}
+	// Not declared. Resolve only to tell a file name from a real host.
+	// A successful lookup is never pinned and never allowed.
+	addrs, err := g.resolver.LookupNetIP(ctx, "ip", host)
+	if err != nil || len(addrs) == 0 {
+		d.Reason = "host does not resolve"
+		return d
+	}
+	d.Reason = "not in the frozen set"
+	return d
 }
 
 // IsFrozen reports whether the gate has been frozen.
