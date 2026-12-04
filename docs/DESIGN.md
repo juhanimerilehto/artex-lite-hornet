@@ -30,8 +30,9 @@ The evaluation behind the later ones is the Lite evaluation in [REPORT.md](REPOR
    refused without being added.
 4. **Never by accident:** cloud metadata, link-local, multicast and unspecified
    addresses are denied unless a CIDR include rule names them explicitly.
-   A hostname that resolves to a loopback or private address is denied unless a
-   CIDR include rule covers that address.
+   In engagement mode, a hostname that resolves to a loopback, private, or
+   carrier-grade NAT address is denied unless a CIDR include rule covers that
+   address. Lab mode allows those addresses.
 5. **Lab mode** (`mode = "lab"`): include rules may only name loopback, private or
    carrier-grade NAT ranges or hostnames, and every resolved address must be one of those.
 6. **Address tricks are refused**: numeric host forms (`2130706433`, `127.1`, `0x7f.0.0.1`),
@@ -108,6 +109,9 @@ latest version); an older one is upgraded on open by the numbered steps in
 
 ## History
 
-Built in ten steps, each one a squashed commit on `main` (#1–#10). Steps 6–10 came from
-live runs against OWASP Juice Shop; see [REPORT.md](REPORT.md) and
-[CHANGELOG.md](../CHANGELOG.md).
+The engine was built in ARTEX Lite, in ten steps, each one a squashed commit
+on that repository's `main` (#1–#10). Steps 6–10 came from live runs against
+OWASP Juice Shop; the write-up is [REPORT.md](REPORT.md). Hornet's own change
+is the frozen set in [../DESIGN.md](../DESIGN.md). The first Hornet lab run is
+[validation.md](validation.md). Both are listed in
+[../CHANGELOG.md](../CHANGELOG.md).

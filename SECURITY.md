@@ -1,14 +1,28 @@
-# Security Policy
+# Security policy
 
 ARTEX Lite Hornet drives network traffic and commands on behalf of a language
-model. The frozen set is a security control. This file says what that
-boundary is and how to report a way around it.
+model. Use it only on systems you own or are explicitly authorized to test.
 
-Use the tool only on systems you own or are explicitly authorized to test.
-Lab mode is for a local lab. Engagement mode is for a written authorization
-or a program whose rules you are inside.
+- **Lab mode** is for a local lab: loopback, private, and carrier-grade NAT
+  ranges, or names that resolve there. It is the right mode for localhost.
+- **Engagement mode** is for a written authorization, or for a program whose
+  published rules you are inside. State-changing requests wait for the
+  operator in this mode.
+- You are responsible for the scope you freeze and for staying inside the
+  law. The frozen set refuses targets outside that declaration. It does not
+  decide whether you were allowed to declare them.
 
-## Reporting a Vulnerability
+The license is the GNU Affero General Public License v3.0
+([LICENSE](LICENSE), [NOTICE.md](NOTICE.md)). There is no warranty. If you
+modify the program and users interact with your version remotely over a
+network, AGPL section 13 requires you to offer those users the corresponding
+source. Redistributing the binary also means keeping this license and the
+upstream credits, including Norma's Apache License 2.0.
+
+Findings in systems you test belong to their owners. This file is about
+defects in Hornet's own controls.
+
+## Reporting a vulnerability
 
 Report privately to the maintainer: GitHub's **Security → Report a
 vulnerability** form where the repository has it, otherwise a direct message
@@ -18,7 +32,7 @@ test or run log that shows the problem.
 
 ## Supported versions
 
-The latest commit on `main`. This is a pre-1.0 tree.
+The latest commit on `main`. This is a pre-1.0 tree. No release is tagged.
 
 ## What counts as a vulnerability
 
@@ -60,9 +74,14 @@ set is the control inside the binary. An external program that ignores
 `HTTP_PROXY` and its own arguments can only be limited by the argument check
 and by wherever the process is allowed to route.
 
+The model API is not a test target. The provider client does not dial it
+through `Gate.DialContext`.
+
 ## Out of scope
 
 - What the model does to a target that was declared and pinned. The control
   is the set you froze and the budgets in the config.
 - Findings about the systems you test. Report those to their owners.
 - Behaviour of third-party tools beyond the argument check and the proxy.
+- The contents of a lab report. A verified finding against a local practice
+  application is not a vulnerability in this tool.

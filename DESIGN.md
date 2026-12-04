@@ -40,7 +40,10 @@ is the default posture for anything that is not a written engagement.
 
 7. **Lab mode is applied at freeze.** Include rules may only name loopback,
    private, or carrier-grade NAT ranges, or hostnames. Every resolved address
-   must be one of those. A public address aborts the freeze.
+   must be one of those. A public address aborts the freeze. In engagement
+   mode the inward check still applies: a hostname included by name is
+   refused when it resolves to a loopback, private, or carrier-grade NAT
+   address, unless a CIDR include covers that address.
 
 8. **Address tricks are refused at freeze and at dial.** Numeric hosts
    (`2130706433`, `127.1`, `0x7f.0.0.1`), NAT64 (`64:ff9b::/96`), 6to4
