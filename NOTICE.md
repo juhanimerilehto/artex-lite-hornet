@@ -13,14 +13,18 @@ claim protocol), the original copyright is kept.
 
 ## Lite Hornet variant
 
-Lite Hornet removes per-dial scope friction through **validate-once-then-frozen-set**: targets
-are declared and resolved at engagement start, pinned into an immutable frozen set, then the
-planner-worker loop runs ungated within that set. Undeclared targets remain unreachable.
+This tree is the full Lite framework, not a scope-only extract. Hornet replaces
+Lite's per-dial scope check with **validate-once-then-frozen-set**: targets are
+declared and resolved when the engagement starts, pinned into an immutable
+frozen set, and the planner, worker, HTTP client, browser proxy, and command
+proxy then dial only inside that set. A host that was not declared stays
+unreachable. Lab mode and the address-trick checks still apply.
 
 ## Intended use
 
-ARTEX Lite Hornet is for security testing of systems you own or are explicitly authorized to
-test: your own lab, your organization's assets with written permission, or a bug bounty /
-vulnerability disclosure program within its published rules. The tool refuses to run without
-a scope, and it denies targets outside that scope. You remain responsible for staying within
+ARTEX Lite Hornet is for security testing of systems you own or are explicitly
+authorized to test: your own lab, your organization's assets with written
+permission, or a bug bounty / vulnerability disclosure program within its
+published rules. The tool refuses to run without a scope, and it denies
+targets outside the frozen set. You remain responsible for staying within
 your authorization and the law.

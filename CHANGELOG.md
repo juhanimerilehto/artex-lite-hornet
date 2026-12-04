@@ -4,48 +4,47 @@ All notable changes to ARTEX Lite Hornet.
 
 ## v0.1.0-hornet — 2026-12-03
 
-**Lite Hornet:** frozen-set scope model for authorized cyber red-teaming workflows.
+The full ARTEX Lite framework, with the per-dial scope gate replaced by a
+frozen set. Authorized lab and engagement use only.
 
-### Changed from ARTEX Lite v0.1.0
+### Scope
 
-- **Frozen-set scope model**: Targets are declared and resolved **once** at engagement start
-  (`Freeze`), their addresses pinned into an immutable frozen set, then the planner-worker
-  loop runs **ungated** within that set. Undeclared targets remain unreachable.
-  
-- **Upfront DNS resolution**: DNS is resolved once during `Freeze`, not per-dial. Addresses
-  are pinned into the frozen set and never re-resolved, eliminating per-connection DNS lookups
-  and rebinding checks.
+- `Freeze` runs once at `artex-lite-hornet run` (and inside `engine.Run` if
+  the caller has not frozen yet). Declared hosts are resolved then and
+  pinned. Include CIDRs become prefixes. Exclude prefixes always win.
+- A refused declaration does not install the set.
+- `DialContext` is the only outbound dialer for the HTTP transport, the
+  browser proxy, and the command proxy. In-set dials do not re-check rules
+  and do not re-resolve DNS. Undeclared hosts and addresses are refused.
+- `run -target` (repeatable) pins extra hosts, addresses, or CIDRs that
+  already match the include rules. `scope check` still answers the rules
+  without freezing.
+- The planner and worker are shown the frozen summary and told to stay
+  inside it.
+- Lab mode, numeric hosts, NAT64, 6to4, metadata, and link-local protections
+  still apply. Wildcards are not expanded.
 
-- **Fast membership checks**: Dials to addresses in the frozen set use a fast membership check
-  (`FrozenSet.Contains`) with no per-dial gate or DNS resolution.
+### Brought over from ARTEX Lite `9fa505e`
 
-- **Undeclared targets still blocked**: A host not in the frozen set is unreachable. The scope
-  boundary is real; the validation moved from per-dial (scattered, repeated) to engagement
-  start (batch, upfront).
+- Planner/worker engine on Norma, SQLite store, evidence-backed findings,
+  approvals and hash-chained audit, rate limit, recorder, browser CDP proxy,
+  `run_command` policy, local UI, doctor, report.
+- CI (`go vet`, `go test -race`, `govulncheck`, `make cross`) and the
+  release workflow.
+- Module path and imports are `github.com/juhanimerilehto/artex-lite-hornet`.
+  The binary is `artex-lite-hornet`. Config remains `artex-lite.toml`.
 
-### Implementation
+### Tests
 
-- `internal/scope/scope.go`: `Gate.Freeze(targets)` resolves and validates targets once,
-  returns `FrozenSet` and `Decision` list. `FrozenSet.Contains(addr)` is the fast check.
-  
-- `internal/scope/dial.go`: `DialContext` checks the frozen set, not live DNS or per-dial
-  scope rules. Addresses not in the frozen set are denied with `DeniedError`.
+- Scope: pin once, no DNS on later in-set dials, undeclared refused, lab
+  mode, address tricks, dial before freeze.
+- `internal/engine/security_test.go`: the Lite escape suite against a frozen
+  set.
+- `internal/engine/frozen_test.go`: an in-set dial through `engine.Run`
+  hits the pinned address and does not resolve again; an out-of-set dial is
+  a scope denial and does not hit the listener.
 
-- `internal/scope/scope_test.go`: 8 tests proving frozen-set invariants:
-  - Targets resolved once at `Freeze`
-  - Dials within frozen set: fast path, no per-dial gate
-  - Undeclared targets blocked (not in set = unreachable)
-  - Lab mode constraints enforced
-  - Address tricks (NAT64, 6to4, numeric) blocked
-  - Idempotency (Freeze only once)
+## Base
 
-### Status
-
-Foundational build complete. The frozen-set scope model is implemented, tested (8/8 pass),
-and builds successfully. Next: integrate into the full ARTEX Lite engine.
-
-## Base: ARTEX Lite v0.1.0
-
-Lite Hornet is built on ARTEX Lite at commit `9fa505e`. See the base repository's
-[CHANGELOG.md](https://github.com/juhanimerilehto/agentic-cyber-framework-lite/blob/main/CHANGELOG.md)
-for the full v0.1.0 feature list.
+Hornet is built on ARTEX Lite at `9fa505ebf7fa0d1fac48fee86f555a2b76c9ec7d`.
+The Lite changelog for the engine's earlier steps is in that repository.
