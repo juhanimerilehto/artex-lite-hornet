@@ -3,6 +3,8 @@
 This report is about ARTEX Lite at commit `9fa505e`, the engine Hornet is
 built on. It is not a Hornet evaluation. Hornet replaces the per-dial scope
 gate described below with the frozen set in [../DESIGN.md](../DESIGN.md).
+The first Hornet lab run, on 4 December 2026, is summarized in
+[validation.md](validation.md).
 
 3 December 2026. A shareable version with diagrams lives in the project doc
 "ARTEX Lite v0.1.0 — Technical Report Card".
@@ -211,6 +213,7 @@ artex-lite-hornet run
 artex-lite-hornet report -o report.md     # its Token use table gives the breakdown used here
 ```
 
-Sources: this repository at v0.1.0 ([DESIGN.md](DESIGN.md), [CHANGELOG.md](../CHANGELOG.md)),
-the Phase-1 analysis "ARTEX Lite — Analysis and Design", and the run reports and logs from
-3 December 2026.
+Sources: ARTEX Lite at commit `9fa505e` (the engine design in [DESIGN.md](DESIGN.md)
+and that repository's changelog), the Phase-1 analysis "ARTEX Lite — Analysis
+and Design", and the run reports and logs from 3 December 2026. This tree has
+no v0.1.0 tag. Hornet's own lab run is [validation.md](validation.md).

@@ -151,7 +151,7 @@ func Template(name, mode string) string {
 	if mode == string(scope.ModeLab) {
 		includeHint = `# include = ["localhost", "127.0.0.1", "192.168.56.0/24"]`
 	}
-	return fmt.Sprintf(`# ARTEX Lite workspace configuration.
+	return fmt.Sprintf(`# ARTEX Lite Hornet workspace configuration.
 # Test only systems you own or are explicitly authorized to test.
 
 [engagement]
