@@ -5,7 +5,7 @@ A planner queues intents, a worker carries each one out with recorded HTTP, a
 real browser, and allow-listed commands, and a finding is kept only when the
 stored response contains the evidence quoted for it.
 
-It is the full [ARTEX Lite](https://github.com/juhanimerilehto/agentic-cyber-framework-lite)
+It is the full [ARTEX Lite](https://github.com/juhanimerilehto/artex-lite)
 engine (commit `9fa505e`) with one change to the scope boundary: targets are
 declared and resolved **once**, then frozen. After that, in-set dials do not
 look up DNS again, and a host that was never declared stays unreachable.
@@ -23,28 +23,24 @@ pinned, deny-by-default, no per-dial DNS — before it can reach a declared targ
 Everything is written to one SQLite workspace with a hash-chained audit log.
 
 ```mermaid
-flowchart LR
-    OP(["Operator<br/>approves plan &amp; state-changing requests"])
-    subgraph PROC["one process · one SQLite workspace"]
-        PL["Planner<br/>queues intents"]
-        WK["Worker<br/>one intent per lease, token cap"]
-        GD["Guard<br/>command policy · approvals · audit"]
-        TL["Tools<br/>recorded HTTP · browser (CDP) · allow-listed commands"]
-    end
-    SG{{"Frozen scope gate · Freeze()<br/>deny-by-default · pinned addresses · no re-resolution"}}
-    TG[("Target<br/>declared &amp; frozen hosts only")]
-    DB[("SQLite workspace<br/>exchanges · graph · findings · tokens<br/>hash-chained audit")]
-    OUT["Report / local UI<br/>(127.0.0.1)"]
-
+flowchart TD
+    OP(["Operator — approves plan &amp; state-changing requests"])
     OP -. approves .-> PL
-    PL -- intents --> WK
-    WK -- tool calls --> GD
-    GD --> TL
-    TL --> SG
-    SG -- approved dial --> TG
-    WK -- facts, findings --> DB
-    GD -- every call, allowed or denied --> DB
-    DB --> OUT
+    subgraph PROC["one process · one SQLite workspace"]
+        direction TB
+        PL["Planner<br/>queues intents"]
+        WK["Worker<br/>one intent per lease"]
+        GD["Guard<br/>policy · approvals · audit"]
+        TL["Tools<br/>HTTP · browser · commands"]
+        PL -- intents --> WK
+        WK -- tool calls --> GD
+        GD --> TL
+    end
+    TL --> SG{{"Frozen scope gate · Freeze()<br/>deny-by-default · pinned · no re-resolution"}}
+    SG -- approved dial --> TG[("Target<br/>declared &amp; frozen hosts only")]
+    WK -. findings .-> DB[("SQLite workspace<br/>findings · hash-chained audit")]
+    GD -. every call .-> DB
+    DB --> OUT["Report / local UI<br/>127.0.0.1"]
 ```
 
 ## Technical card
@@ -321,7 +317,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Security reports go through
 and ARTEX Lite. Attribution is [NOTICE.md](NOTICE.md). The short form:
 
 - Original ARTEX by [Autumn-27](https://github.com/Autumn-27). The maintained continuation is [BaaRai/ARTEX](https://github.com/BaaRai/ARTEX) at `613ae14b618dca409b1d84e781c285c8cedc5cb0`, AGPL-3.0.
-- Direct base: [ARTEX Lite](https://github.com/juhanimerilehto/agentic-cyber-framework-lite) at `9fa505ebf7fa0d1fac48fee86f555a2b76c9ec7d`, AGPL-3.0.
+- Direct base: [ARTEX Lite](https://github.com/juhanimerilehto/artex-lite) at `9fa505ebf7fa0d1fac48fee86f555a2b76c9ec7d`, AGPL-3.0.
 - Agent runtime: [Norma](https://github.com/BaaRai/Norma) `v0.4.13`, Apache-2.0, copyright 2026 Autumn-27.
 
 The first tagged release is v0.1.0 (beta); notes are in

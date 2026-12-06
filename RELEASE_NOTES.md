@@ -7,7 +7,7 @@ builds the GitHub release body from it when the `v0.1.0` tag is pushed.
 ## ARTEX Lite Hornet v0.1.0 (beta)
 
 ARTEX Lite Hornet is a complete, buildable variant of
-[ARTEX Lite](https://github.com/juhanimerilehto/agentic-cyber-framework-lite)
+[ARTEX Lite](https://github.com/juhanimerilehto/artex-lite)
 at commit `9fa505ebf7fa0d1fac48fee86f555a2b76c9ec7d`. It is one static Go
 binary (`artex-lite-hornet`) that plans and runs an authorized security test
 and stores every result with the evidence that supports it.
