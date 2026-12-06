@@ -1,12 +1,10 @@
-# Release notes (draft)
+# Release notes
 
-**Draft for a future v0.1.0. This is not a release.** No git tag exists, and
-no GitHub release should be published from this file. When a version is cut,
-move the matching items from [CHANGELOG.md](CHANGELOG.md) under a heading the
-release workflow can see (`## v0.1.0 - YYYY-MM-DD`), and replace this draft
-with the text you actually ship.
+First tagged release. The matching changelog section is
+`## v0.1.0 - 2026-12-06` in [CHANGELOG.md](CHANGELOG.md); the release workflow
+builds the GitHub release body from it when the `v0.1.0` tag is pushed.
 
-## ARTEX Lite Hornet v0.1.0
+## ARTEX Lite Hornet v0.1.0 (beta)
 
 ARTEX Lite Hornet is a complete, buildable variant of
 [ARTEX Lite](https://github.com/juhanimerilehto/agentic-cyber-framework-lite)
